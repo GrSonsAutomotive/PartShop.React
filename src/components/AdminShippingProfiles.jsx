@@ -15,6 +15,20 @@ export default function AdminShippingProfiles() {
   const [items, setItems] = useState([]);
   const [name, setName] = useState("");
   const [online, setOnline] = useState(false);
+  const [freeStandard, setFreeStandard] = useState(true);
+  const [paidStandard, setPaidStandard] = useState("");
+  const [economy, setEconomy] = useState("");
+  const [international, setInternational] = useState("");
+  const [expressEnabled, setExpressEnabled] = useState(true);
+  const [express, setExpress] = useState("50");
+  const [provisioning, setProvisioning] = useState(null);
+  const generatedName = economy && international ? Number(economy) + "/" + Number(international) + (freeStandard ? "" : " no free") : "";
+  const loadProvisioning = async () => {
+    try {
+      const r = await axios.get(API_HOST_PREFIX + "/api/shippingpolicies/markets-provisioning", { withCredentials: true });
+      setProvisioning(r.data.item || []);
+    } catch { setProvisioning(null); }
+  };
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
@@ -58,6 +72,7 @@ export default function AdminShippingProfiles() {
     try {
       const r = await axios.get(API_HOST_PREFIX + "/api/shippingpolicies/markets-preflight", { params: { after }, withCredentials: true });
       setPreflight(r.data);
+      await loadProvisioning();
     } catch (e) { setPreflight(null); setCheckError(errorText(e)); }
     finally { setChecking(false); }
   };
@@ -103,18 +118,54 @@ export default function AdminShippingProfiles() {
           {ratePage.delivery?.shipping?.optionDefinitions?.pageInfo?.hasNextPage && <button type="button" disabled={checking} onClick={() => inspectRates(ratePage.delivery.shipping.optionDefinitions.pageInfo.endCursor)}>Next shipping options page</button>}
         </>}
       </section>
-      <form onSubmit={e => { e.preventDefault(); if (!name.trim()) return; run(async () => { await shipping.createManaged({ name: name.trim(), allowsOnlineCheckout: online }); setName(""); setOnline(false); }, "Local shipping policy created."); }}>
+      <form onSubmit={e => {
+        e.preventDefault();
+        if (!online) {
+          if (!name.trim()) return;
+          run(async () => { await shipping.createManaged({ name: name.trim(), allowsOnlineCheckout: false }); setName(""); }, "Contact-only policy created.");
+          return;
+        }
+        if (!generatedName || !preflight?.readMarkets || !preflight?.writeMarkets || !preflight?.marketDrivenShipping || provisioning === null) return;
+        run(async () => {
+          try {
+            await axios.post(API_HOST_PREFIX + "/api/shippingpolicies/markets-provisioning", {
+              freeStandard, paidStandard: freeStandard ? null : Number(paidStandard),
+              economy: Number(economy), international: Number(international),
+              express: expressEnabled ? Number(express) : null
+            }, { withCredentials: true });
+            setEconomy(""); setInternational(""); setPaidStandard(""); setOnline(false);
+          } finally { await loadProvisioning(); }
+        }, "Shopify rates verified and shipping profile activated.");
+      }}>
         <h2>Add Shipping Profile</h2>
-        <label htmlFor="shipping-name">Profile name</label>
-        <input id="shipping-name" value={name} onChange={e => setName(e.target.value)} maxLength={128} required disabled={busy} />
-        <label><input type="checkbox" checked={online} onChange={e => setOnline(e.target.checked)} disabled={busy} /> Allow online checkout (requires Shopify collection and verified rates)</label>
-        <button type="submit" disabled={busy || !loaded}>Create local profile</button>
+        <label><input type="checkbox" checked={online} onChange={e => setOnline(e.target.checked)} disabled={busy} /> Allow online checkout (automatically provision Shopify rates)</label>
+        {!online ? <>
+          <label htmlFor="shipping-name">Profile name</label>
+          <input id="shipping-name" value={name} onChange={e => setName(e.target.value)} maxLength={128} required disabled={busy} />
+        </> : <>
+          <p>Profile name: <strong>{generatedName || "Enter rates"}</strong></p>
+          <p>DEV pilot. New checkout policies remain inactive until all rates verify. Existing shipping options are not edited.</p>
+          <label><input type="checkbox" checked={freeStandard} onChange={e => setFreeStandard(e.target.checked)} disabled={busy} /> Free domestic Standard shipping</label>
+          {!freeStandard && <><label htmlFor="paid-standard">Domestic paid Standard (USD)</label><input id="paid-standard" type="number" min="0.01" max="999999.99" step="0.01" value={paidStandard} onChange={e => setPaidStandard(e.target.value)} required disabled={busy} /></>}
+          <label htmlFor="economy-rate">Domestic Economy (USD)</label><input id="economy-rate" type="number" min="0.01" max="999999.99" step="0.01" value={economy} onChange={e => setEconomy(e.target.value)} required disabled={busy} />
+          <label><input type="checkbox" checked={expressEnabled} onChange={e => setExpressEnabled(e.target.checked)} disabled={busy} /> Offer domestic Express</label>
+          {expressEnabled && <><label htmlFor="express-rate">Domestic Express (USD)</label><input id="express-rate" type="number" min="0.01" max="999999.99" step="0.01" value={express} onChange={e => setExpress(e.target.value)} required disabled={busy} /></>}
+          <label htmlFor="international-rate">International Standard (USD)</label><input id="international-rate" type="number" min="0.01" max="999999.99" step="0.01" value={international} onChange={e => setInternational(e.target.value)} required disabled={busy} />
+          <p>No international Express. DEV may use Priority and International labels; paid rate transit estimates are omitted until confirmed.</p>
+          {(!preflight?.readMarkets || !preflight?.writeMarkets || !preflight?.marketDrivenShipping || provisioning === null) && <p>Run Check Shopify Markets after installing the provisioning migration to enable this form.</p>}
+        </>}
+        <button type="submit" disabled={busy || !loaded || (online && (!preflight?.readMarkets || !preflight?.writeMarkets || !preflight?.marketDrivenShipping || provisioning === null))}>{busy ? "Working…" : online ? "Create and verify Shopify shipping profile" : "Create contact-only profile"}</button>
       </form>
+      {provisioning !== null && <section className="shipping-confirm"><h2>Markets provisioning history</h2>
+        <button type="button" disabled={busy} onClick={loadProvisioning}>Refresh provisioning status</button>
+        {provisioning.length === 0 && <p>No provisioned policies yet.</p>}
+        {provisioning.map(p => <p key={p.id}>#{p.id} · {p.name} · {p.stage} · {p.isActive ? "Active" : "Inactive — do not recreate"} {p.collectionGid || ""}</p>)}
+      </section>}
       <h2>Active Shipping Profiles</h2>
       {!loaded && <p>Shipping policies not loaded.</p>}
       {loaded && items.length === 0 && <p>No active shipping policies.</p>}
       <div className="shipping-table-wrap"><table><thead><tr><th>Profile</th><th>Checkout / Shopify</th><th>Parts</th><th>Jobs</th><th>Actions</th></tr></thead>
-      <tbody>{items.map(p => { const reason = blockReason(p); return <tr key={p.id}>
+      <tbody>{items.map(p => { const reason = blockReason(p) || (provisioning?.some(x => x.id === p.id) ? "Coordinated Shopify retirement required" : ""); return <tr key={p.id}>
         <td>{p.name}</td><td>{p.allowsOnlineCheckout ? (p.shopifyShippingCollectionGid ? "Collection mapped — verify rates" : p.shopifyProfileId ? "Legacy profile mapped" : "Shopify setup required") : "Contact only"}</td>
         <td>{p.partCount}</td><td>{p.jobCount}</td><td>
           {p.allowsOnlineCheckout && !p.shopifyShippingCollectionGid && <button type="button" disabled={busy || !loaded} onClick={() => setConfirm({ type: "collection", policy: p })}>Create Shopify collection</button>}
