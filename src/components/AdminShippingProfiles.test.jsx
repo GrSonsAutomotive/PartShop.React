@@ -1,9 +1,12 @@
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import AdminShippingProfiles from "./AdminShippingProfiles";
 import shipping from "../service/shippingPolicyService";
 import login from "../service/loginService";
+import axios from "axios";
+jest.mock("axios", () => ({ get: jest.fn(), post: jest.fn() }));
+jest.mock("../service/serviceHelpers", () => ({ API_HOST_PREFIX: "https://example.invalid" }));
 jest.mock("../service/shippingPolicyService", () => ({ listManaged: jest.fn(), createManaged: jest.fn(), deleteManaged: jest.fn(), createCollection: jest.fn() }));
 jest.mock("../service/loginService", () => ({ getCurrentUser: jest.fn() }));
 beforeEach(() => {
@@ -34,4 +37,22 @@ test("mapped policy retirement requires explicit confirmation", async () => {
   expect(shipping.deleteManaged).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button",{name:"Confirm"}));
   await waitFor(() => expect(shipping.deleteManaged).toHaveBeenCalledWith(3,true));
+});
+
+test("provisions a verified checkout profile with separate rates after preflight", async () => {
+  axios.get.mockImplementation(url => Promise.resolve({data: url.endsWith("markets-preflight") ?
+    {shop:"gr-sons-shipping-dev.myshopify.com",readMarkets:true,writeMarkets:true,marketDrivenShipping:true} : {item:[]}}));
+  axios.post.mockResolvedValue({data:{item:{verified:true}}});
+  render(<MemoryRouter><AdminShippingProfiles /></MemoryRouter>);
+  await screen.findByRole("button",{name:"Delete In use"});
+  fireEvent.click(screen.getByRole("checkbox",{name:/Allow online checkout/}));
+  expect(screen.getByRole("button",{name:"Create and verify Shopify shipping profile"})).toBeDisabled();
+  await act(async () => { fireEvent.click(screen.getByRole("button",{name:"Check Shopify Markets"})); });
+  fireEvent.change(screen.getByLabelText("Domestic Economy (USD)"),{target:{value:"16"}});
+  fireEvent.change(screen.getByLabelText("International Standard (USD)"),{target:{value:"18"}});
+  expect(screen.getByText("16/18")).toBeInTheDocument();
+  await act(async () => { fireEvent.click(screen.getByRole("button",{name:"Create and verify Shopify shipping profile"})); });
+  expect(axios.post).toHaveBeenCalledWith("https://example.invalid/api/shippingpolicies/markets-provisioning",
+    {freeStandard:true,paidStandard:null,economy:16,international:18,express:50},{withCredentials:true});
+  expect(await screen.findByText("Shopify rates verified and shipping profile activated.")).toBeInTheDocument();
 });
