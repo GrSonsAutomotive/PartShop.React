@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import shipping from "../service/shippingPolicyService";
 import login from "../service/loginService";
+import axios from "axios";
+import { API_HOST_PREFIX } from "../service/serviceHelpers";
 import "./AdminShippingProfiles.css";
 
 const errorText = (e) => e?.response?.data?.errors?.[0] || "Unable to complete the request. Refresh and try again.";
@@ -18,6 +20,11 @@ export default function AdminShippingProfiles() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [confirm, setConfirm] = useState(null);
+  const [preflight, setPreflight] = useState(null);
+  const [ratePage, setRatePage] = useState(null);
+  const [marketId, setMarketId] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState("");
   const running = useRef(false);
   const load = useCallback(async () => {
     const r = await shipping.listManaged();
@@ -46,6 +53,22 @@ export default function AdminShippingProfiles() {
     } catch (e) { setError(errorText(e)); }
     finally { running.current = false; setBusy(false); }
   };
+  const inspectMarkets = async (after = null) => {
+    setChecking(true); setCheckError(""); setRatePage(null); setMarketId("");
+    try {
+      const r = await axios.get(API_HOST_PREFIX + "/api/shippingpolicies/markets-preflight", { params: { after }, withCredentials: true });
+      setPreflight(r.data);
+    } catch (e) { setPreflight(null); setCheckError(errorText(e)); }
+    finally { setChecking(false); }
+  };
+  const inspectRates = async (after = null) => {
+    setChecking(true); setCheckError("");
+    try {
+      const r = await axios.get(API_HOST_PREFIX + "/api/shippingpolicies/markets-preflight/rates", { params: { marketId, after }, withCredentials: true });
+      setRatePage(r.data.market);
+    } catch (e) { setRatePage(null); setCheckError(errorText(e)); }
+    finally { setChecking(false); }
+  };
   if (authorized === null) return <main className="shipping-manager">Checking permissions…</main>;
   if (!authorized) return <main className="shipping-manager"><p>AdminHigh permission required.</p><Link to="/admin">Back to Admin Actions</Link></main>;
   return (
@@ -56,6 +79,30 @@ export default function AdminShippingProfiles() {
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       <button type="button" disabled={busy} onClick={() => run(load, "Shipping policies refreshed.")}>Refresh</button>
+      <section className="shipping-confirm">
+        <h2>Shopify Markets diagnostics (DEV only)</h2>
+        <p>Read-only. Verify scopes and inspect existing shipping configurations without changing rates.</p>
+        <button type="button" disabled={checking} onClick={() => inspectMarkets()}>Check Shopify Markets</button>
+        {checkError && <p role="alert">{checkError}</p>}
+        {preflight && <>
+          <p>Store: {preflight.shop} · read_markets: {preflight.readMarkets ? "Granted" : "Missing"} · write_markets: {preflight.writeMarkets ? "Granted" : "Missing"} · Market-driven shipping: {preflight.marketDrivenShipping ? "Enabled" : "Disabled"}</p>
+          {preflight.markets && <>
+            <label htmlFor="diagnostic-market">Market to inspect</label>
+            <select id="diagnostic-market" disabled={checking} value={marketId} onChange={e => { setMarketId(e.target.value); setRatePage(null); }}>
+              <option value="">Select market</option>
+              {preflight.markets.nodes.map(m => <option key={m.id} value={m.id}>{m.name} ({m.status})</option>)}
+            </select>
+            <button type="button" disabled={checking || !marketId} onClick={() => inspectRates()}>Inspect shipping rates</button>
+            {preflight.markets.pageInfo.hasNextPage && <button type="button" disabled={checking} onClick={() => inspectMarkets(preflight.markets.pageInfo.endCursor)}>Next markets page</button>}
+            <details><summary>Market configuration JSON</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(preflight.markets, null, 2)}</pre></details>
+          </>}
+        </>}
+        {ratePage && <>
+          <p>Sample of existing options and rate groups (nested results may be paginated; not a complete audit).</p>
+          <textarea aria-label="Market shipping diagnostic JSON" readOnly rows={14} value={JSON.stringify(ratePage, null, 2)} />
+          {ratePage.delivery?.shipping?.optionDefinitions?.pageInfo?.hasNextPage && <button type="button" disabled={checking} onClick={() => inspectRates(ratePage.delivery.shipping.optionDefinitions.pageInfo.endCursor)}>Next shipping options page</button>}
+        </>}
+      </section>
       <form onSubmit={e => { e.preventDefault(); if (!name.trim()) return; run(async () => { await shipping.createManaged({ name: name.trim(), allowsOnlineCheckout: online }); setName(""); setOnline(false); }, "Local shipping policy created."); }}>
         <h2>Add Shipping Profile</h2>
         <label htmlFor="shipping-name">Profile name</label>
