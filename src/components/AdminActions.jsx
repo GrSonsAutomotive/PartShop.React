@@ -93,6 +93,14 @@ const ACTIONS = [
     icon: CatalogIcon,
   },
   {
+    key: "shipping",
+    title: "Shipping Profiles",
+    description: "Add shipping policies, set up Shopify collections, and remove unused local policies.",
+    buttonText: "Manage",
+    route: "/admin/shipping-profiles",
+    icon: CatalogIcon,
+  },
+  {
     key: "cleanup",
     title: "Inventory Cleanup",
     description: "Review old unavailable listings and safely remove eligible parts and photos.",
@@ -143,7 +151,7 @@ function AdminActions() {
       </header>
 
       <section className="action-container" aria-label="Admin actions">
-        {ACTIONS.filter((action) => action.key !== "cleanup" || canCleanup).map((action) => {
+        {ACTIONS.filter((action) => !["cleanup", "shipping"].includes(action.key) || canCleanup).map((action) => {
           const Icon = action.icon;
 
           return (

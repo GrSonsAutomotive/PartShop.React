@@ -19,5 +19,12 @@ const getAllShippingPolicies = () => {
   return axios(config).then(onGlobalSuccess).catch(onGlobalError);
 };
 
-const shippingPolicyService = { getAllShippingPolicies };
+const request = (method, path, data) => axios({method, url: endpoint + path, data, withCredentials: true}).then(onGlobalSuccess).catch(onGlobalError);
+const shippingPolicyService = {
+  getAllShippingPolicies,
+  listManaged: () => request("GET", "/manage"),
+  createManaged: (model) => request("POST", "/manage", model),
+  deleteManaged: (id) => request("DELETE", "/manage/" + id),
+  createCollection: (id) => request("POST", "/" + id + "/shopify-collection"),
+};
 export default shippingPolicyService;
