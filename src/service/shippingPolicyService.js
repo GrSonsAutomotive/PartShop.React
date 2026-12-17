@@ -24,7 +24,7 @@ const shippingPolicyService = {
   getAllShippingPolicies,
   listManaged: () => request("GET", "/manage"),
   createManaged: (model) => request("POST", "/manage", model),
-  deleteManaged: (id) => request("DELETE", "/manage/" + id),
+  deleteManaged: (id, retireMapped = false) => request("DELETE", "/manage/" + id + (retireMapped ? "?retireMapped=true" : "")),
   createCollection: (id) => request("POST", "/" + id + "/shopify-collection"),
 };
 export default shippingPolicyService;

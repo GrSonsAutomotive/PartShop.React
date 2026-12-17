@@ -5,7 +5,8 @@ import login from "../service/loginService";
 import "./AdminShippingProfiles.css";
 
 const errorText = (e) => e?.response?.data?.errors?.[0] || "Unable to complete the request. Refresh and try again.";
-const blockReason = (p) => p.isProtected ? "Protected policy" : p.partCount ? "Assigned inventory" : p.jobCount ? "Shipping job history" : p.shopifyProfileId || p.shopifyShippingCollectionGid ? "Shopify mapping requires verified retirement" : "";
+const blockReason = (p) => p.isProtected ? "Protected policy" : p.partCount ? "Assigned inventory" : p.jobCount ? "Shipping job history" : "";
+const isMapped = (p) => !!(p.shopifyProfileId || p.shopifyShippingCollectionGid);
 
 export default function AdminShippingProfiles() {
   const [authorized, setAuthorized] = useState(null);
@@ -70,14 +71,14 @@ export default function AdminShippingProfiles() {
         <td>{p.name}</td><td>{p.allowsOnlineCheckout ? (p.shopifyShippingCollectionGid ? "Collection mapped — verify rates" : p.shopifyProfileId ? "Legacy profile mapped" : "Shopify setup required") : "Contact only"}</td>
         <td>{p.partCount}</td><td>{p.jobCount}</td><td>
           {p.allowsOnlineCheckout && !p.shopifyShippingCollectionGid && <button type="button" disabled={busy || !loaded} onClick={() => setConfirm({ type: "collection", policy: p })}>Create Shopify collection</button>}
-          <button type="button" aria-label={"Delete " + p.name} disabled={busy || !loaded || !!reason} onClick={() => setConfirm({ type: "delete", policy: p })}>Delete</button>
+          <button type="button" aria-label={(isMapped(p) ? "Retire " : "Delete ") + p.name} disabled={busy || !loaded || !!reason} onClick={() => setConfirm({ type: "delete", policy: p })}>{isMapped(p) ? "Retire from site" : "Delete"}</button>
           {reason && <small>{reason}</small>}
         </td></tr>; })}</tbody></table></div>
       {confirm && <section role="dialog" aria-label="Confirm shipping action" className="shipping-confirm">
-        <h2>{confirm.type === "delete" ? "Delete local policy?" : "Create Shopify collection?"}</h2>
-        <p>{confirm.policy.name}. {confirm.type === "delete" ? "Only the local unused, unmapped policy is removed. No Shopify settings are changed." : "Creates a collection in the configured store if environment safeguards permit. Rates must still be verified."}</p>
+        <h2>{confirm.type === "delete" ? (isMapped(confirm.policy) ? "Retire mapped policy from site?" : "Delete local policy?") : "Create Shopify collection?"}</h2>
+        <p>{confirm.policy.name}. {confirm.type === "delete" ? (isMapped(confirm.policy) ? "This removes the unused policy from the website and archives its Shopify mapping. Shopify rates and collections are NOT deleted." : "Only the local unused policy is removed. No Shopify settings are changed.") : "Creates a collection in the configured store if environment safeguards permit. Rates must still be verified."}</p>
         <button type="button" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button>
-        <button type="button" disabled={busy} onClick={() => { const c = confirm; setConfirm(null); run(() => c.type === "delete" ? shipping.deleteManaged(c.policy.id) : shipping.createCollection(c.policy.id), c.type === "delete" ? "Local policy deleted." : "Shopify collection created; verify shipping rates before publishing."); }}>Confirm</button>
+        <button type="button" disabled={busy} onClick={() => { const c = confirm; setConfirm(null); run(() => c.type === "delete" ? shipping.deleteManaged(c.policy.id, isMapped(c.policy)) : shipping.createCollection(c.policy.id), c.type === "delete" ? "Local policy deleted." : "Shopify collection created; verify shipping rates before publishing."); }}>Confirm</button>
       </section>}
     </main>
   );
