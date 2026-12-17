@@ -159,24 +159,24 @@ export default function AdminShippingProfiles() {
       {provisioning !== null && <section className="shipping-confirm"><h2>Markets provisioning history</h2>
         <button type="button" disabled={busy} onClick={loadProvisioning}>Refresh provisioning status</button>
         {provisioning.length === 0 && <p>No provisioned policies yet.</p>}
-        {provisioning.map(p => <p key={p.id}>#{p.id} · {p.name} · {p.stage} · {p.isActive ? "Active" : "Inactive — do not recreate"} {p.collectionGid || ""}</p>)}
+        {provisioning.map(p => <p key={p.id}>#{p.id} · {p.name} · {p.stage} · {p.isActive ? "Active" : p.stage === "Retired" ? "Retired — remote deletion verified" : "Inactive — do not recreate"} {p.collectionGid || ""}</p>)}
       </section>}
       <h2>Active Shipping Profiles</h2>
       {!loaded && <p>Shipping policies not loaded.</p>}
       {loaded && items.length === 0 && <p>No active shipping policies.</p>}
       <div className="shipping-table-wrap"><table><thead><tr><th>Profile</th><th>Checkout / Shopify</th><th>Parts</th><th>Jobs</th><th>Actions</th></tr></thead>
-      <tbody>{items.map(p => { const reason = blockReason(p) || (provisioning?.some(x => x.id === p.id) ? "Coordinated Shopify retirement required" : ""); return <tr key={p.id}>
+      <tbody>{items.map(p => { const managed = provisioning?.find(x => x.id === p.id); const canRetire = managed?.stage === "Verified" && managed?.isActive; const reason = blockReason(p) || (managed && !canRetire ? "Coordinated Shopify retirement requires review" : ""); return <tr key={p.id}>
         <td>{p.name}</td><td>{p.allowsOnlineCheckout ? (p.shopifyShippingCollectionGid ? "Collection mapped — verify rates" : p.shopifyProfileId ? "Legacy profile mapped" : "Shopify setup required") : "Contact only"}</td>
         <td>{p.partCount}</td><td>{p.jobCount}</td><td>
           {p.allowsOnlineCheckout && !p.shopifyShippingCollectionGid && <button type="button" disabled={busy || !loaded} onClick={() => setConfirm({ type: "collection", policy: p })}>Create Shopify collection</button>}
-          <button type="button" aria-label={(isMapped(p) ? "Retire " : "Delete ") + p.name} disabled={busy || !loaded || !!reason} onClick={() => setConfirm({ type: "delete", policy: p })}>{isMapped(p) ? "Retire from site" : "Delete"}</button>
+          <button type="button" aria-label={(isMapped(p) ? "Retire " : "Delete ") + p.name} disabled={busy || !loaded || !!reason} onClick={() => setConfirm({ type: canRetire ? "remoteRetire" : "delete", policy: p })}>{canRetire ? "Delete from site and Shopify" : isMapped(p) ? "Retire from site" : "Delete"}</button>
           {reason && <small>{reason}</small>}
         </td></tr>; })}</tbody></table></div>
       {confirm && <section role="dialog" aria-label="Confirm shipping action" className="shipping-confirm">
-        <h2>{confirm.type === "delete" ? (isMapped(confirm.policy) ? "Retire mapped policy from site?" : "Delete local policy?") : "Create Shopify collection?"}</h2>
-        <p>{confirm.policy.name}. {confirm.type === "delete" ? (isMapped(confirm.policy) ? "This removes the unused policy from the website and archives its Shopify mapping. Shopify rates and collections are NOT deleted." : "Only the local unused policy is removed. No Shopify settings are changed.") : "Creates a collection in the configured store if environment safeguards permit. Rates must still be verified."}</p>
+        <h2>{confirm.type === "remoteRetire" ? "Delete unused profile and Shopify rates?" : confirm.type === "delete" ? (isMapped(confirm.policy) ? "Retire mapped policy from site?" : "Delete local policy?") : "Create Shopify collection?"}</h2>
+        <p>{confirm.policy.name}. {confirm.type === "remoteRetire" ? "Permanently removes the dedicated Shopify shipping rates and empty collection, then retires the SQL policy. Shared rates and other collections are not targeted. Do not edit Shopify shipping while this runs." : confirm.type === "delete" ? (isMapped(confirm.policy) ? "This removes the unused policy from the website and archives its Shopify mapping. Shopify rates and collections are NOT deleted." : "Only the local unused policy is removed. No Shopify settings are changed.") : "Creates a collection in the configured store if environment safeguards permit. Rates must still be verified."}</p>
         <button type="button" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button>
-        <button type="button" disabled={busy} onClick={() => { const c = confirm; setConfirm(null); run(() => c.type === "delete" ? shipping.deleteManaged(c.policy.id, isMapped(c.policy)) : shipping.createCollection(c.policy.id), c.type === "delete" ? "Local policy deleted." : "Shopify collection created; verify shipping rates before publishing."); }}>Confirm</button>
+        <button type="button" disabled={busy} onClick={() => { const c = confirm; setConfirm(null); run(async () => { if (c.type === "remoteRetire") { try { await axios.post(API_HOST_PREFIX + "/api/shippingpolicies/markets-provisioning/" + c.policy.id + "/retire", { confirmation: "DELETE_UNUSED_SHOPIFY_SHIPPING_PROFILE" }, { withCredentials: true }); } finally { await loadProvisioning(); await load(); } } else if (c.type === "delete") { await shipping.deleteManaged(c.policy.id, isMapped(c.policy)); } else { await shipping.createCollection(c.policy.id); } }, c.type === "remoteRetire" ? "Shopify rates and collection deleted; local policy retired." : c.type === "delete" ? "Local policy deleted." : "Shopify collection created; verify shipping rates before publishing."); }}>Confirm</button>
       </section>}
     </main>
   );

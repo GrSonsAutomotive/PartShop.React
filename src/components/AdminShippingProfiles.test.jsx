@@ -56,3 +56,21 @@ test("provisions a verified checkout profile with separate rates after preflight
     {freeStandard:true,paidStandard:null,economy:16,international:18,express:50},{withCredentials:true});
   expect(await screen.findByText("Shopify rates verified and shipping profile activated.")).toBeInTheDocument();
 });
+
+test("verified unused provisioned profile requests coordinated retirement only after confirmation", async () => {
+  shipping.listManaged.mockResolvedValue({item:[{id:26,name:"16/18",partCount:0,jobCount:0,allowsOnlineCheckout:true,shopifyShippingCollectionGid:"gid://shopify/Collection/1"}]});
+  axios.get.mockImplementation(url => Promise.resolve({data: url.endsWith("markets-preflight") ?
+    {shop:"gr-sons-shipping-dev.myshopify.com",readMarkets:true,writeMarkets:true,marketDrivenShipping:true} :
+    {item:[{id:26,name:"16/18",stage:"Verified",isActive:true}]} }));
+  axios.post.mockResolvedValue({data:{item:{retired:true}}});
+  render(<MemoryRouter><AdminShippingProfiles /></MemoryRouter>);
+  await screen.findByText("16/18");
+  await act(async () => { fireEvent.click(screen.getByRole("button",{name:"Check Shopify Markets"})); });
+  fireEvent.click(await screen.findByRole("button",{name:"Retire 16/18"}));
+  expect(screen.getByRole("heading",{name:"Delete unused profile and Shopify rates?"})).toBeInTheDocument();
+  expect(axios.post).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole("button",{name:"Confirm"})); });
+  expect(axios.post).toHaveBeenCalledWith("https://example.invalid/api/shippingpolicies/markets-provisioning/26/retire",
+    {confirmation:"DELETE_UNUSED_SHOPIFY_SHIPPING_PROFILE"},{withCredentials:true});
+  expect(shipping.deleteManaged).not.toHaveBeenCalled();
+});
