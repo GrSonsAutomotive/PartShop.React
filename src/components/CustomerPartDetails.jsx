@@ -257,6 +257,11 @@ function CustomerPartDetails() {
     }
   };
 
+  const handleMakeOffer = () => {
+    const params = new URLSearchParams({ inquiryType: "offer", partId: String(vm.id), subject: `Private offer: ${vm.name}`, message: `I would like to make an offer for ${vm.name}.` });
+    navigate(`/contact?${params.toString()}`);
+  };
+
   const handleContactAboutPart = () => {
     const isShippingQuote = vm.requiresShippingQuote;
     const searchParams = new URLSearchParams({
@@ -472,6 +477,9 @@ function CustomerPartDetails() {
                     Contact About This Part
                   </button>
                 </>
+              )}
+              {vm.availableStatus === "Available" && vm.quantity > 0 && (
+                <button type="button" className="apd-btn apd-btn--outlined" onClick={handleMakeOffer}>Make an Offer</button>
               )}
             </div>
           </aside>

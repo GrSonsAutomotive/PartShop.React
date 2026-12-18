@@ -21,6 +21,8 @@ import AdminDiscounts from "./components/AdminDiscounts";
 import CategoryLanding from "./components/CategoryLanding";
 import Policies from "./components/Policies";
 import AdminReferenceData from "./components/AdminReferenceData";
+import InventoryCleanup from "./components/InventoryCleanup";
+import AdminShippingProfiles from "./components/AdminShippingProfiles";
 
 function App() {
   return (
@@ -46,6 +48,8 @@ function App() {
             <Route path="/admin/refunds" element={<AdminRefunds />} />
             <Route path="/admin/discounts" element={<AdminDiscounts />} />
             <Route path="/admin/catalog-setup" element={<AdminReferenceData />} />
+            <Route path="/admin/inventory-cleanup" element={<InventoryCleanup />} />
+            <Route path="/admin/shipping-profiles" element={<AdminShippingProfiles />} />
             <Route
               path="/returns/request"
               element={<CustomerReturnRequest />}
