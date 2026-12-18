@@ -113,3 +113,19 @@ test.each([false, undefined])("production preflight without explicit write autho
   expect(screen.getByRole("button",{name:"Create and verify Shopify shipping profile"})).toBeDisabled();
   expect(axios.post).not.toHaveBeenCalled();
 });
+
+test("late retirement failure offers explicit recovery and never recreates automatically", async () => {
+  axios.get.mockImplementation(url => Promise.resolve({data: url.endsWith("markets-preflight") ?
+    {shop:"gr-sons-shipping-dev.myshopify.com",readMarkets:true,writeMarkets:true,marketDrivenShipping:true} :
+    {item:[{id:26,name:"16/18",stage:"ReviewRequired:Collection",isActive:false}]} }));
+  axios.post.mockResolvedValue({data:{item:{retired:true}}});
+  render(<MemoryRouter><AdminShippingProfiles /></MemoryRouter>);
+  await screen.findByText("Shopify connected — shipping profiles ready");
+  fireEvent.click(screen.getByRole("button",{name:"Complete retirement"}));
+  expect(screen.getByRole("heading",{name:"Complete interrupted retirement?"})).toBeInTheDocument();
+  expect(axios.post).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole("button",{name:"Confirm"})); });
+  expect(axios.post).toHaveBeenCalledWith("https://example.invalid/api/shippingpolicies/markets-provisioning/26/reconcile-retirement",
+    {confirmation:"RECONCILE_UNUSED_SHOPIFY_SHIPPING_PROFILE"},{withCredentials:true});
+  expect(await screen.findByText("Retirement completed and verified. The profile name can be reused.")).toBeInTheDocument();
+});
