@@ -11,6 +11,7 @@ const initialFormData = {
   phone: "",
   subject: "",
   message: "",
+  offerAmount: "",
 };
 
 const inquiryOptions = [
@@ -45,12 +46,14 @@ function Contact() {
     ? Number(partIdParam)
     : null;
 
+  const validPartId = Number.isInteger(partId) && partId > 0 && partId <= 2147483647;
   const [formData, setFormData] = useState(() => ({
     ...initialFormData,
-    inquiryType: searchParams.get("inquiryType") || initialFormData.inquiryType,
+    inquiryType: searchParams.get("inquiryType") === "offer" && !validPartId ? "general" : searchParams.get("inquiryType") || initialFormData.inquiryType,
     subject: searchParams.get("subject") || "",
     message: searchParams.get("message") || "",
   }));
+  const isOffer = formData.inquiryType === "offer";
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submissionIdRef = useRef(createSubmissionId());
 
@@ -66,6 +69,11 @@ function Contact() {
   const validateForm = () => {
     if (!formData.inquiryType) {
       toastr.error("Please select an inquiry type.");
+      return false;
+    }
+
+    if (isOffer && (!validPartId || !/^\d+(\.\d{1,2})?$/.test(formData.offerAmount) || Number(formData.offerAmount) <= 0 || Number(formData.offerAmount) > 999999999.99)) {
+      toastr.error("Enter a positive offer in USD with at most two decimal places for an available part.");
       return false;
     }
 
@@ -102,13 +110,14 @@ function Contact() {
       subject: formData.subject.trim(),
       message: formData.message.trim(),
       partId,
+      offerAmount: isOffer ? Number(formData.offerAmount) : null,
     };
   };
 
   const onSubmitContactForm = (event) => {
     event.preventDefault();
 
-    if (!validateForm()) {
+    if (isSubmitting || !validateForm()) {
       return;
     }
 
@@ -122,7 +131,7 @@ function Contact() {
   };
 
   const onSendContactMessageSuccess = () => {
-    toastr.success("Your message has been sent.");
+    toastr.success(isOffer ? "Your offer has been sent for review." : "Your message has been sent.");
     setFormData(initialFormData);
     submissionIdRef.current = createSubmissionId();
   };
@@ -135,7 +144,7 @@ function Contact() {
   return (
     <div className="contact-page">
       <section className="contact-hero">
-        <h1>Contact Us</h1>
+        <h1>{isOffer ? "Make an Offer" : "Contact Us"}</h1>
         <p>Send us a message and we will route it to the right department.</p>
       </section>
 
@@ -149,7 +158,7 @@ function Contact() {
               value={formData.inquiryType}
               onChange={onFormFieldChange}
             >
-              {inquiryOptions.map((option) => (
+              {(validPartId ? [...inquiryOptions, { value: "offer", label: "Make an Offer" }] : inquiryOptions).map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
@@ -209,6 +218,14 @@ function Contact() {
             </div>
           </div>
 
+          {isOffer && (
+            <div className="contact-form-group">
+              <p>Part listing #{partId} · Offer for one unit. Shipping and taxes are not included.</p>
+              <label htmlFor="offerAmount">Your offer (USD)</label>
+              <input id="offerAmount" name="offerAmount" type="number" min="0.01" max="999999999.99" step="0.01" required value={formData.offerAmount} onChange={onFormFieldChange} />
+              <p>Submitting an offer does not reserve the part or create a sale. Our sales team will contact you directly.</p>
+            </div>
+          )}
           <div className="contact-form-group">
             <label htmlFor="message">Message</label>
             <textarea
@@ -226,7 +243,7 @@ function Contact() {
             type="submit"
             disabled={isSubmitting}
           >
-            {isSubmitting ? "Sending..." : "Send Message"}
+            {isSubmitting ? "Sending..." : isOffer ? "Submit Offer" : "Send Message"}
           </button>
         </form>
 

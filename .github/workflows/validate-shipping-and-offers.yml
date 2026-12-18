@@ -1,0 +1,32 @@
+name: Validate shipping management and private offers
+on:
+  push:
+    branches: [dev]
+    paths:
+      - "src/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/validate-shipping-and-offers.yml"
+  pull_request:
+    branches: [dev]
+    paths:
+      - "src/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/validate-shipping-and-offers.yml"
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Shipping policy and part offer tests
+        env:
+          CI: "true"
+        run: npm test -- --watchAll=false --runInBand --runTestsByPath src/components/AdminShippingProfiles.test.jsx src/components/ContactOffer.test.jsx

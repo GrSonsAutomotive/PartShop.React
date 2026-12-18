@@ -1,0 +1,10 @@
+.shipping-manager { max-width: 1100px; margin: 2rem auto; padding: 1rem; color: var(--text-primary, #eee); }
+.shipping-manager form, .shipping-confirm { display: grid; gap: .8rem; margin: 1rem 0; padding: 1rem; border: 1px solid #777; border-radius: .5rem; }
+.shipping-manager input:not([type=checkbox]) { max-width: 26rem; padding: .5rem; }
+.shipping-manager input[type=checkbox] { margin-right: .5rem; }
+.shipping-manager button { padding: .5rem .8rem; margin: .25rem; cursor: pointer; }
+.shipping-manager button:disabled { opacity: .55; cursor: not-allowed; }
+.shipping-manager table { width: 100%; border-collapse: collapse; }
+.shipping-manager th, .shipping-manager td { padding: .75rem; border-bottom: 1px solid #777; text-align: left; }
+.shipping-manager small { display: block; }
+.shipping-table-wrap { overflow-x: auto; }
