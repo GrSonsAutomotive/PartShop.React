@@ -101,3 +101,13 @@ test("contact-only profile remains available by unchecking the default", async (
   await waitFor(() => expect(shipping.createManaged).toHaveBeenCalledWith({name:"Custom quote",allowsOnlineCheckout:false}));
   expect(axios.post).not.toHaveBeenCalled();
 });
+
+test.each([false, undefined])("production preflight without explicit write authorization (%s) remains read-only", async (writesEnabled) => {
+  axios.get.mockImplementation(url => Promise.resolve({data: url.endsWith("markets-preflight") ?
+    {shop:"bx7ns0-2i.myshopify.com",readMarkets:true,writeMarkets:true,marketDrivenShipping:true,writesEnabled} : {item:[]}}));
+  render(<MemoryRouter><AdminShippingProfiles /></MemoryRouter>);
+  await screen.findByText("Shopify setup needs attention");
+  expect(screen.getByRole("checkbox",{name:/Allow online checkout/})).toBeChecked();
+  expect(screen.getByRole("button",{name:"Create and verify Shopify shipping profile"})).toBeDisabled();
+  expect(axios.post).not.toHaveBeenCalled();
+});
