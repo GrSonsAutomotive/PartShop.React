@@ -79,9 +79,11 @@ test("verified unused provisioned profile requests coordinated retirement only a
 
 test("automatically checks on entry and blocks online creation while pending or failed; retry works", async () => {
   let rejectCheck;
-  axios.get.mockImplementationOnce(() => new Promise((_,reject) => { rejectCheck = reject; }));
+  const pending = new Promise((_,reject) => { rejectCheck = reject; });
+  axios.get.mockReturnValueOnce(pending);
   render(<MemoryRouter><AdminShippingProfiles /></MemoryRouter>);
   await screen.findByText("Checking Shopify connection…");
+  await waitFor(() => expect(axios.get).toHaveBeenCalled());
   expect(screen.getByRole("checkbox",{name:/Allow online checkout/})).toBeChecked();
   expect(screen.getByRole("button",{name:"Create and verify Shopify shipping profile"})).toBeDisabled();
   await act(async () => { rejectCheck(new Error("offline")); });
