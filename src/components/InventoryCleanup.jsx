@@ -28,7 +28,8 @@ const imageSource = (url) => {
 function InventoryCleanup() {
   const [adminHigh, setAdminHigh] = useState(null);
   const [query, setQuery] = useState("");
-  const [olderThanDays, setOlderThanDays] = useState(90);
+  const [olderThanDays, setOlderThanDays] = useState(0);
+  const [status, setStatus] = useState("all");
   const [pageIndex, setPageIndex] = useState(0);
   const [reloadToken, setReloadToken] = useState(0);
   const [rows, setRows] = useState([]);
@@ -44,6 +45,11 @@ function InventoryCleanup() {
   const [modalOpen, setModalOpen] = useState(false);
   const [confirmedId, setConfirmedId] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [saleModalOpen, setSaleModalOpen] = useState(false);
+  const [saleConfirmedId, setSaleConfirmedId] = useState("");
+  const [saleReason, setSaleReason] = useState("");
+  const [saleAcknowledged, setSaleAcknowledged] = useState(false);
+  const [recordingSale, setRecordingSale] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const selectionRequest = useRef(0);
 
@@ -66,7 +72,7 @@ function InventoryCleanup() {
     const timer = setTimeout(async () => {
       try {
         const response = await inventoryCleanupService.search({
-          query: query.trim(), olderThanDays, pageIndex, pageSize: PAGE_SIZE
+          query: query.trim(), olderThanDays, status, pageIndex, pageSize: PAGE_SIZE
         });
         if (!active) return;
         setRows(response?.item?.rows || []);
@@ -76,13 +82,13 @@ function InventoryCleanup() {
         if (!active) return;
         setRows([]);
         setTotalCount(0);
-        setSearchError(errorMessage(error, "Unable to load unavailable inventory."));
+        setSearchError(errorMessage(error, "Unable to load inventory."));
       } finally {
         if (active) setSearchLoading(false);
       }
     }, 250);
     return () => { active = false; clearTimeout(timer); };
-  }, [adminHigh, query, olderThanDays, pageIndex, reloadToken]);
+  }, [adminHigh, query, olderThanDays, status, pageIndex, reloadToken]);
 
   const selectPart = async (id) => {
     const request = ++selectionRequest.current;
@@ -93,6 +99,10 @@ function InventoryCleanup() {
     setDetailError("");
     setModalOpen(false);
     setConfirmedId("");
+    setSaleModalOpen(false);
+    setSaleConfirmedId("");
+    setSaleReason("");
+    setSaleAcknowledged(false);
     setDetailLoading(true);
     try {
       const [partResult, imageResult, previewResult] = await Promise.all([
@@ -122,6 +132,10 @@ function InventoryCleanup() {
     setDetailLoading(false);
     setModalOpen(false);
     setConfirmedId("");
+    setSaleModalOpen(false);
+    setSaleConfirmedId("");
+    setSaleReason("");
+    setSaleAcknowledged(false);
   };
 
   const confirmDelete = async (event) => {
@@ -187,7 +201,7 @@ function InventoryCleanup() {
         <div>
           <p className="ic-eyebrow">Administration / Inventory</p>
           <h1>Inventory Cleanup</h1>
-          <p>Review unavailable listings by oldest last modification. Delete one eligible listing at a time.</p>
+          <p>Find Available or Unavailable parts, record outside sales, and remove eligible listings one at a time.</p>
         </div>
         <button type="button" className="ic-button ic-button-secondary"
           onClick={retryPhotos} disabled={retrying}>
@@ -195,14 +209,26 @@ function InventoryCleanup() {
         </button>
       </header>
       <div className="ic-grid">
-        <section className="ic-panel ic-list-panel" aria-label="Unavailable parts">
-          <h2>Unavailable Parts</h2>
+        <section className="ic-panel ic-list-panel" aria-label="Inventory parts">
+          <h2>Inventory Parts</h2>
           <label htmlFor="ic-search">Search by name, part number or Part ID</label>
-          <input id="ic-search" value={query} placeholder="Search unavailable parts"
+          <input id="ic-search" value={query} placeholder="Search any part"
             onChange={(event) => { setQuery(event.target.value); setPageIndex(0); }} />
+          <label htmlFor="ic-status-filter">Inventory status</label>
+          <select id="ic-status-filter" value={status}
+            onChange={(event) => {
+              setStatus(event.target.value);
+              if (event.target.value === "available") setOlderThanDays(0);
+              setPageIndex(0);
+            }}>
+            <option value="all">All parts</option>
+            <option value="available">Available</option>
+            <option value="unavailable">Unavailable</option>
+          </select>
           <label htmlFor="ic-age">Unavailable for at least</label>
-          <select id="ic-age" value={olderThanDays}
+          <select id="ic-age" value={olderThanDays} disabled={status === "available"}
             onChange={(event) => { setOlderThanDays(Number(event.target.value)); setPageIndex(0); }}>
+            <option value={0}>Any age</option>
             {THRESHOLDS.map((days) =>
               <option key={days} value={days}>{days}+ days ago</option>)}
           </select>
@@ -213,7 +239,7 @@ function InventoryCleanup() {
           {searchError && <p role="alert" className="ic-error">{searchError}</p>}
           <div className="ic-results">
             {!searchLoading && !rows.length && !searchError && (
-              <div className="ic-empty-list">No unavailable parts match these filters.</div>
+              <div className="ic-empty-list">No parts match these filters.</div>
             )}
             {rows.map((row) => (
               <button key={row.id} type="button"
@@ -222,7 +248,9 @@ function InventoryCleanup() {
                 aria-pressed={selectedId === row.id}>
                 <strong>{row.name}</strong>
                 <small>#{row.id} · {row.partNumber || "No part number"}</small>
-                <small>Modified {formatDate(row.lastModified)} · Unavailable {row.daysUnavailable} days</small>
+                <small>{row.status} · Modified {formatDate(row.lastModified)}
+                  {row.daysUnavailable != null ? ` · Unavailable ${row.daysUnavailable} days` : ""}</small>
+                {row.externalSaleRecorded && <small className="ic-muted">Outside sale confirmed</small>}
                 {row.shopifyLinked && <small className="ic-muted">Linked to Shopify</small>}
               </button>
             ))}
@@ -254,7 +282,7 @@ function InventoryCleanup() {
               <div className="ic-detail-header">
                 <div><p className="ic-eyebrow">Selected listing #{selectedId}</p>
                   <h2>{part.name}</h2></div>
-                <span className="ic-status">Unavailable</span>
+                <span className="ic-status">{eligibility?.currentStatus || "Unknown"}</span>
               </div>
               <div className="ic-photo">
                 {primaryImage ? <img src={primaryImage} alt={part.name + " listing"} /> :
@@ -266,6 +294,7 @@ function InventoryCleanup() {
                 <div><dt>Last modified</dt><dd>{formatDate(eligibility?.lastModified || part.dateModified || part.datemodified)}</dd></div>
                 <div><dt>Unavailable since</dt><dd>{formatDate(eligibility?.unavailableSince)}</dd></div>
                 <div><dt>Days unavailable</dt><dd>{eligibility?.daysUnavailable ?? "—"}</dd></div>
+                <div><dt>Outside sale confirmed</dt><dd>{eligibility?.externalSaleRecorded ? "Yes" : "No"}</dd></div>
                 <div><dt>Stored photos</dt><dd>{images.length}</dd></div>
                 {eligibility?.shopifyLinked && <>
                   <div><dt>Shopify product ID</dt><dd>{eligibility.shopify?.shopifyProductId || part.shopifyProductId || "—"}</dd></div>
@@ -282,11 +311,23 @@ function InventoryCleanup() {
                   {eligibility.canDelete
                     ? (eligibility.shopifyLinked
                         ? "Eligible for coordinated Shopify + SQL deletion. " + (eligibility.reason || "")
-                        : "Eligible for permanent deletion (minimum 90 days).")
+                        : "Eligible for permanent deletion: 90-day age or verified outside-sale attestation.")
                     : "Deletion unavailable: " + eligibility.reason}
                 </p>
               )}
               <div className="ic-actions">
+                {eligibility?.canRecordExternalSale && (
+                  <button type="button" className="ic-button ic-button-secondary"
+                    disabled={recordingSale || deleting}
+                    onClick={() => {
+                      setSaleConfirmedId("");
+                      setSaleReason("");
+                      setSaleAcknowledged(false);
+                      setSaleModalOpen(true);
+                    }}>
+                    Mark Sold Outside Website
+                  </button>
+                )}
                 <a className="ic-button ic-button-secondary" href={"/admin/part/" + selectedId}
                   target="_blank" rel="noopener noreferrer">View Full Details ↗</a>
                 <button type="button" className="ic-button ic-button-danger"
