@@ -63,3 +63,21 @@
   .ic-facts { grid-template-columns: 1fr; }
   .ic-actions .ic-button { width: 100%; }
 }
+
+/* External sale attestation modal and accessible inline acknowledgement. */
+.ic-modal .ic-sale-reason {
+  display: block; width: 100%; min-height: 88px; box-sizing: border-box;
+  padding: 11px 12px; border: 1px solid #657890; border-radius: 6px;
+  background: #0c1829; color: #fff; font: inherit; resize: vertical;
+}
+.ic-modal .ic-sale-reason:focus-visible { outline: 3px solid #83b7ff; outline-offset: 2px; }
+.ic-modal .ic-confirm-checkbox {
+  display: flex; flex-direction: row; align-items: flex-start; gap: 10px;
+  margin: 16px 0 10px; line-height: 1.5; cursor: pointer;
+}
+.ic-modal .ic-confirm-checkbox input[type="checkbox"] {
+  width: 18px; height: 18px; margin: 2px 0 0; flex-shrink: 0; padding: 0;
+}
+.ic-list-panel select:disabled { opacity: .55; cursor: not-allowed; }
+
+.ic-status-available { background: #194936; border-color: #4c9a75; color: #d9ffec; }

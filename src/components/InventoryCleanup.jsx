@@ -28,7 +28,8 @@ const imageSource = (url) => {
 function InventoryCleanup() {
   const [adminHigh, setAdminHigh] = useState(null);
   const [query, setQuery] = useState("");
-  const [olderThanDays, setOlderThanDays] = useState(90);
+  const [olderThanDays, setOlderThanDays] = useState(0);
+  const [status, setStatus] = useState("all");
   const [pageIndex, setPageIndex] = useState(0);
   const [reloadToken, setReloadToken] = useState(0);
   const [rows, setRows] = useState([]);
@@ -44,6 +45,11 @@ function InventoryCleanup() {
   const [modalOpen, setModalOpen] = useState(false);
   const [confirmedId, setConfirmedId] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [saleModalOpen, setSaleModalOpen] = useState(false);
+  const [saleConfirmedId, setSaleConfirmedId] = useState("");
+  const [saleReason, setSaleReason] = useState("");
+  const [saleAcknowledged, setSaleAcknowledged] = useState(false);
+  const [recordingSale, setRecordingSale] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const selectionRequest = useRef(0);
 
@@ -66,7 +72,7 @@ function InventoryCleanup() {
     const timer = setTimeout(async () => {
       try {
         const response = await inventoryCleanupService.search({
-          query: query.trim(), olderThanDays, pageIndex, pageSize: PAGE_SIZE
+          query: query.trim(), olderThanDays, status, pageIndex, pageSize: PAGE_SIZE
         });
         if (!active) return;
         setRows(response?.item?.rows || []);
@@ -76,13 +82,13 @@ function InventoryCleanup() {
         if (!active) return;
         setRows([]);
         setTotalCount(0);
-        setSearchError(errorMessage(error, "Unable to load unavailable inventory."));
+        setSearchError(errorMessage(error, "Unable to load inventory."));
       } finally {
         if (active) setSearchLoading(false);
       }
     }, 250);
     return () => { active = false; clearTimeout(timer); };
-  }, [adminHigh, query, olderThanDays, pageIndex, reloadToken]);
+  }, [adminHigh, query, olderThanDays, status, pageIndex, reloadToken]);
 
   const selectPart = async (id) => {
     const request = ++selectionRequest.current;
@@ -93,6 +99,10 @@ function InventoryCleanup() {
     setDetailError("");
     setModalOpen(false);
     setConfirmedId("");
+    setSaleModalOpen(false);
+    setSaleConfirmedId("");
+    setSaleReason("");
+    setSaleAcknowledged(false);
     setDetailLoading(true);
     try {
       const [partResult, imageResult, previewResult] = await Promise.all([
@@ -122,6 +132,37 @@ function InventoryCleanup() {
     setDetailLoading(false);
     setModalOpen(false);
     setConfirmedId("");
+    setSaleModalOpen(false);
+    setSaleConfirmedId("");
+    setSaleReason("");
+    setSaleAcknowledged(false);
+  };
+
+  const confirmExternalSale = async (event) => {
+    event.preventDefault();
+    if (!part || !eligibility?.canRecordExternalSale || !saleAcknowledged ||
+        saleConfirmedId !== String(selectedId) || saleReason.trim().length < 10) return;
+    const id = selectedId;
+    setRecordingSale(true);
+    try {
+      const response = await inventoryCleanupService.recordExternalSale(id, {
+        confirmPartId: Number(saleConfirmedId),
+        acknowledgeSoldOutsideWebsite: true,
+        reason: saleReason.trim(),
+      });
+      toastr.success(response?.item?.message || "Outside sale recorded.");
+      setSaleModalOpen(false);
+      setReloadToken((token) => token + 1);
+      await selectPart(id);
+    } catch (error) {
+      toastr.error(errorMessage(error, "Could not mark this part sold outside the website."));
+      try {
+        const refreshed = await inventoryCleanupService.preview(id);
+        setEligibility(refreshed?.item || null);
+      } catch { /* Preserve the error; allow the operator to refresh. */ }
+    } finally {
+      setRecordingSale(false);
+    }
   };
 
   const confirmDelete = async (event) => {
@@ -187,7 +228,7 @@ function InventoryCleanup() {
         <div>
           <p className="ic-eyebrow">Administration / Inventory</p>
           <h1>Inventory Cleanup</h1>
-          <p>Review unavailable listings by oldest last modification. Delete one eligible listing at a time.</p>
+          <p>Find Available or Unavailable parts, record outside sales, and remove eligible listings one at a time.</p>
         </div>
         <button type="button" className="ic-button ic-button-secondary"
           onClick={retryPhotos} disabled={retrying}>
@@ -195,14 +236,26 @@ function InventoryCleanup() {
         </button>
       </header>
       <div className="ic-grid">
-        <section className="ic-panel ic-list-panel" aria-label="Unavailable parts">
-          <h2>Unavailable Parts</h2>
+        <section className="ic-panel ic-list-panel" aria-label="Inventory parts">
+          <h2>Inventory Parts</h2>
           <label htmlFor="ic-search">Search by name, part number or Part ID</label>
-          <input id="ic-search" value={query} placeholder="Search unavailable parts"
+          <input id="ic-search" value={query} placeholder="Search any part"
             onChange={(event) => { setQuery(event.target.value); setPageIndex(0); }} />
+          <label htmlFor="ic-status-filter">Inventory status</label>
+          <select id="ic-status-filter" value={status}
+            onChange={(event) => {
+              setStatus(event.target.value);
+              if (event.target.value !== "unavailable") setOlderThanDays(0);
+              setPageIndex(0);
+            }}>
+            <option value="all">All parts</option>
+            <option value="available">Available</option>
+            <option value="unavailable">Unavailable</option>
+          </select>
           <label htmlFor="ic-age">Unavailable for at least</label>
-          <select id="ic-age" value={olderThanDays}
+          <select id="ic-age" value={olderThanDays} disabled={status === "available"}
             onChange={(event) => { setOlderThanDays(Number(event.target.value)); setPageIndex(0); }}>
+            <option value={0}>Any age</option>
             {THRESHOLDS.map((days) =>
               <option key={days} value={days}>{days}+ days ago</option>)}
           </select>
@@ -213,7 +266,7 @@ function InventoryCleanup() {
           {searchError && <p role="alert" className="ic-error">{searchError}</p>}
           <div className="ic-results">
             {!searchLoading && !rows.length && !searchError && (
-              <div className="ic-empty-list">No unavailable parts match these filters.</div>
+              <div className="ic-empty-list">No parts match these filters.</div>
             )}
             {rows.map((row) => (
               <button key={row.id} type="button"
@@ -222,7 +275,9 @@ function InventoryCleanup() {
                 aria-pressed={selectedId === row.id}>
                 <strong>{row.name}</strong>
                 <small>#{row.id} · {row.partNumber || "No part number"}</small>
-                <small>Modified {formatDate(row.lastModified)} · Unavailable {row.daysUnavailable} days</small>
+                <small>{row.status} · Modified {formatDate(row.lastModified)}
+                  {row.daysUnavailable != null ? ` · Unavailable ${row.daysUnavailable} days` : ""}</small>
+                {row.externalSaleRecorded && <small className="ic-muted">Outside sale confirmed</small>}
                 {row.shopifyLinked && <small className="ic-muted">Linked to Shopify</small>}
               </button>
             ))}
@@ -254,7 +309,11 @@ function InventoryCleanup() {
               <div className="ic-detail-header">
                 <div><p className="ic-eyebrow">Selected listing #{selectedId}</p>
                   <h2>{part.name}</h2></div>
-                <span className="ic-status">Unavailable</span>
+                <span className={"ic-status" +
+                  (String(eligibility?.currentStatus || "").toLowerCase() === "available"
+                    ? " ic-status-available" : "")}>
+                  {eligibility?.currentStatus || "Unknown"}
+                </span>
               </div>
               <div className="ic-photo">
                 {primaryImage ? <img src={primaryImage} alt={part.name + " listing"} /> :
@@ -266,6 +325,7 @@ function InventoryCleanup() {
                 <div><dt>Last modified</dt><dd>{formatDate(eligibility?.lastModified || part.dateModified || part.datemodified)}</dd></div>
                 <div><dt>Unavailable since</dt><dd>{formatDate(eligibility?.unavailableSince)}</dd></div>
                 <div><dt>Days unavailable</dt><dd>{eligibility?.daysUnavailable ?? "—"}</dd></div>
+                <div><dt>Outside sale confirmed</dt><dd>{eligibility?.externalSaleRecorded ? "Yes" : "No"}</dd></div>
                 <div><dt>Stored photos</dt><dd>{images.length}</dd></div>
                 {eligibility?.shopifyLinked && <>
                   <div><dt>Shopify product ID</dt><dd>{eligibility.shopify?.shopifyProductId || part.shopifyProductId || "—"}</dd></div>
@@ -282,11 +342,23 @@ function InventoryCleanup() {
                   {eligibility.canDelete
                     ? (eligibility.shopifyLinked
                         ? "Eligible for coordinated Shopify + SQL deletion. " + (eligibility.reason || "")
-                        : "Eligible for permanent deletion (minimum 90 days).")
+                        : "Eligible for permanent deletion: 90-day age or verified outside-sale attestation.")
                     : "Deletion unavailable: " + eligibility.reason}
                 </p>
               )}
               <div className="ic-actions">
+                {eligibility?.canRecordExternalSale && (
+                  <button type="button" className="ic-button ic-button-secondary"
+                    disabled={recordingSale || deleting}
+                    onClick={() => {
+                      setSaleConfirmedId("");
+                      setSaleReason("");
+                      setSaleAcknowledged(false);
+                      setSaleModalOpen(true);
+                    }}>
+                    Mark Sold Outside Website
+                  </button>
+                )}
                 <a className="ic-button ic-button-secondary" href={"/admin/part/" + selectedId}
                   target="_blank" rel="noopener noreferrer">View Full Details ↗</a>
                 <button type="button" className="ic-button ic-button-danger"
@@ -297,6 +369,49 @@ function InventoryCleanup() {
           ) : <p>Part details unavailable.</p>}
         </section>
       </div>
+      {saleModalOpen && part && (
+        <div className="ic-modal-backdrop" onMouseDown={(event) => {
+          if (event.currentTarget === event.target && !recordingSale) setSaleModalOpen(false);
+        }}>
+          <div className="ic-modal" role="dialog" aria-modal="true"
+            aria-labelledby="ic-sale-title" aria-describedby="ic-sale-description">
+            <h2 id="ic-sale-title">Confirm outside sale</h2>
+            <p id="ic-sale-description">
+              Record that <strong>{part.name}</strong> (Part ID {selectedId}) was sold
+              outside this website. This will set its quantity to zero and mark it
+              Unavailable. If linked to Shopify, its product will be moved to DRAFT
+              and removed from the online storefront before the local update.
+              This action is audited and allows immediate deletion afterward.
+              Do not use it for sales made through Shopify checkout.
+            </p>
+            <form onSubmit={confirmExternalSale}>
+              <label htmlFor="ic-sale-reason">Where or how was this part sold?</label>
+              <textarea id="ic-sale-reason" className="ic-sale-reason" rows={3}
+                minLength={10} maxLength={2000}
+                placeholder="Example: Sold in person at the warehouse, confirmed by the owner."
+                value={saleReason} onChange={(event) => setSaleReason(event.target.value)} required />
+              <label htmlFor="ic-sale-confirm-id">Type Part ID {selectedId} to confirm</label>
+              <input id="ic-sale-confirm-id" inputMode="numeric" autoComplete="off"
+                value={saleConfirmedId}
+                onChange={(event) => setSaleConfirmedId(event.target.value.replace(/\D/g, ""))} />
+              <label className="ic-confirm-checkbox">
+                <input type="checkbox" checked={saleAcknowledged}
+                  onChange={(event) => setSaleAcknowledged(event.target.checked)} />
+                I confirm this part was sold outside the website and is no longer in stock.
+              </label>
+              <div className="ic-actions">
+                <button type="button" className="ic-button ic-button-secondary"
+                  disabled={recordingSale} onClick={() => setSaleModalOpen(false)}>Cancel</button>
+                <button type="submit" className="ic-button ic-button-danger"
+                  disabled={recordingSale || !saleAcknowledged ||
+                    saleConfirmedId !== String(selectedId) || saleReason.trim().length < 10}>
+                  {recordingSale ? "Recording..." : "Confirm Outside Sale"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
       {modalOpen && part && (
         <div className="ic-modal-backdrop" onMouseDown={(event) => {
           if (event.currentTarget === event.target && !deleting) setModalOpen(false);
