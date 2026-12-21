@@ -79,3 +79,5 @@
   width: 18px; height: 18px; margin: 2px 0 0; flex-shrink: 0; padding: 0;
 }
 .ic-list-panel select:disabled { opacity: .55; cursor: not-allowed; }
+
+.ic-status-available { background: #194936; border-color: #4c9a75; color: #d9ffec; }
