@@ -138,6 +138,33 @@ function InventoryCleanup() {
     setSaleAcknowledged(false);
   };
 
+  const confirmExternalSale = async (event) => {
+    event.preventDefault();
+    if (!part || !eligibility?.canRecordExternalSale || !saleAcknowledged ||
+        saleConfirmedId !== String(selectedId) || saleReason.trim().length < 10) return;
+    const id = selectedId;
+    setRecordingSale(true);
+    try {
+      const response = await inventoryCleanupService.recordExternalSale(id, {
+        confirmPartId: Number(saleConfirmedId),
+        acknowledgeSoldOutsideWebsite: true,
+        reason: saleReason.trim(),
+      });
+      toastr.success(response?.item?.message || "Outside sale recorded.");
+      setSaleModalOpen(false);
+      setReloadToken((token) => token + 1);
+      await selectPart(id);
+    } catch (error) {
+      toastr.error(errorMessage(error, "Could not mark this part sold outside the website."));
+      try {
+        const refreshed = await inventoryCleanupService.preview(id);
+        setEligibility(refreshed?.item || null);
+      } catch { /* Preserve the error; allow the operator to refresh. */ }
+    } finally {
+      setRecordingSale(false);
+    }
+  };
+
   const confirmDelete = async (event) => {
     event.preventDefault();
     if (!part || !eligibility?.canDelete || confirmedId !== String(selectedId)) return;
@@ -338,6 +365,49 @@ function InventoryCleanup() {
           ) : <p>Part details unavailable.</p>}
         </section>
       </div>
+      {saleModalOpen && part && (
+        <div className="ic-modal-backdrop" onMouseDown={(event) => {
+          if (event.currentTarget === event.target && !recordingSale) setSaleModalOpen(false);
+        }}>
+          <div className="ic-modal" role="dialog" aria-modal="true"
+            aria-labelledby="ic-sale-title" aria-describedby="ic-sale-description">
+            <h2 id="ic-sale-title">Confirm outside sale</h2>
+            <p id="ic-sale-description">
+              Record that <strong>{part.name}</strong> (Part ID {selectedId}) was sold
+              outside this website. This will set its quantity to zero and mark it
+              Unavailable. If linked to Shopify, its product will be moved to DRAFT
+              and removed from the online storefront before the local update.
+              This action is audited and allows immediate deletion afterward.
+              Do not use it for sales made through Shopify checkout.
+            </p>
+            <form onSubmit={confirmExternalSale}>
+              <label htmlFor="ic-sale-reason">Where or how was this part sold?</label>
+              <textarea id="ic-sale-reason" className="ic-sale-reason" rows={3}
+                minLength={10} maxLength={2000}
+                placeholder="Example: Sold in person at the warehouse, confirmed by the owner."
+                value={saleReason} onChange={(event) => setSaleReason(event.target.value)} required />
+              <label htmlFor="ic-sale-confirm-id">Type Part ID {selectedId} to confirm</label>
+              <input id="ic-sale-confirm-id" inputMode="numeric" autoComplete="off"
+                value={saleConfirmedId}
+                onChange={(event) => setSaleConfirmedId(event.target.value.replace(/\D/g, ""))} />
+              <label className="ic-confirm-checkbox">
+                <input type="checkbox" checked={saleAcknowledged}
+                  onChange={(event) => setSaleAcknowledged(event.target.checked)} />
+                I confirm this part was sold outside the website and is no longer in stock.
+              </label>
+              <div className="ic-actions">
+                <button type="button" className="ic-button ic-button-secondary"
+                  disabled={recordingSale} onClick={() => setSaleModalOpen(false)}>Cancel</button>
+                <button type="submit" className="ic-button ic-button-danger"
+                  disabled={recordingSale || !saleAcknowledged ||
+                    saleConfirmedId !== String(selectedId) || saleReason.trim().length < 10}>
+                  {recordingSale ? "Recording..." : "Confirm Outside Sale"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
       {modalOpen && part && (
         <div className="ic-modal-backdrop" onMouseDown={(event) => {
           if (event.currentTarget === event.target && !deleting) setModalOpen(false);
