@@ -245,7 +245,7 @@ function InventoryCleanup() {
           <select id="ic-status-filter" value={status}
             onChange={(event) => {
               setStatus(event.target.value);
-              if (event.target.value === "available") setOlderThanDays(0);
+              if (event.target.value !== "unavailable") setOlderThanDays(0);
               setPageIndex(0);
             }}>
             <option value="all">All parts</option>
@@ -309,7 +309,11 @@ function InventoryCleanup() {
               <div className="ic-detail-header">
                 <div><p className="ic-eyebrow">Selected listing #{selectedId}</p>
                   <h2>{part.name}</h2></div>
-                <span className="ic-status">{eligibility?.currentStatus || "Unknown"}</span>
+                <span className={"ic-status" +
+                  (String(eligibility?.currentStatus || "").toLowerCase() === "available"
+                    ? " ic-status-available" : "")}>
+                  {eligibility?.currentStatus || "Unknown"}
+                </span>
               </div>
               <div className="ic-photo">
                 {primaryImage ? <img src={primaryImage} alt={part.name + " listing"} /> :
